@@ -10,6 +10,7 @@
 set -euo pipefail
 
 EXPECT="${1:?usage: verify-install.sh <expected upstream version, e.g. 10.6p2>}"
+SKIP_STOCK="${SKIP_STOCK:-0}"
 export DEBIAN_FRONTEND=noninteractive
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -19,11 +20,16 @@ shopt -s nullglob
 debs=(/debs/*.deb)
 [ "${#debs[@]}" -gt 0 ] || fail "no .deb files in /debs"
 
-step "Installing the distribution's stock OpenSSH"
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends openssh-client openssh-server
-STOCK="$(ssh -V 2>&1)"
-echo "stock:   ${STOCK}"
+if [ "$SKIP_STOCK" = 0 ]; then
+    step "Installing the distribution's stock OpenSSH"
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends openssh-client openssh-server
+    STOCK="$(ssh -V 2>&1)"
+    echo "stock:   ${STOCK}"
+else
+    step "Pristine container: no OpenSSH installed beforehand"
+    apt-get update -qq
+fi
 
 step "Packages to install"
 for d in "${debs[@]}"; do
@@ -59,7 +65,9 @@ fi
 
 step "Checking versions"
 grep -q "OpenSSH_${EXPECT}" <<<"$NEW" || fail "expected OpenSSH_${EXPECT}, got: $NEW"
-[ "$STOCK" != "$NEW" ] || fail "version did not change after upgrade"
+if [ "$SKIP_STOCK" = 0 ]; then
+    [ "$STOCK" != "$NEW" ] || fail "version did not change after upgrade"
+fi
 [ -x /usr/lib/openssh/regress/run-tests ] || fail "openssh-tests did not install its test runner"
 
 step "Validating sshd configuration"

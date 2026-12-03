@@ -155,7 +155,15 @@ jobs:
           mkdir -p debs
           cp out/*.deb debs/
           ls -l debs/
+          # 1) upgrade path: trixie's stock OpenSSH -> backport
           docker run --rm \
+            -v "$PWD/debs:/debs:ro" \
+            -v "$PWD/scripts/verify-install.sh:/verify.sh:ro" \
+            debian:trixie bash /verify.sh "${{ needs.resolve.outputs.upstream }}"
+          # 2) fresh install into a container without any OpenSSH, so missing
+          #    runtime dependencies cannot hide behind the stock packages
+          docker run --rm \
+            -e SKIP_STOCK=1 \
             -v "$PWD/debs:/debs:ro" \
             -v "$PWD/scripts/verify-install.sh:/verify.sh:ro" \
             debian:trixie bash /verify.sh "${{ needs.resolve.outputs.upstream }}"
