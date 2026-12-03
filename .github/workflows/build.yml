@@ -183,6 +183,8 @@ jobs:
           path: dist/arm64
 
       - name: Assemble release directory
+        env:
+          BACKPORT_VERSION: ${{ needs.resolve.outputs.backport_version }}
         run: |
           set -euo pipefail
           mkdir -p release
@@ -190,9 +192,24 @@ jobs:
             cp dist/$arch/*.deb release/
             cp "dist/$arch/build-info.txt" "release/build-info.$arch.txt"
           done
-          # The source package is architecture independent and only built once.
-          cp dist/amd64/*.dsc dist/amd64/*.debian.tar.* dist/amd64/*.orig.tar.* \
-             dist/amd64/*_source.changes release/
+
+          # GitHub rewrites '~' in release asset names, which would break the
+          # checksums, so use '_' in asset names. The package version itself
+          # keeps the Debian '~bpo13+1'.
+          for f in release/*.deb; do
+            mv "$f" "${f//\~/_}"
+          done
+
+          # The source package is kept as one archive so that the .dsc, the
+          # .debian.tar.xz and the orig tarball keep their original (valid)
+          # names when unpacked.
+          safe_version="${BACKPORT_VERSION#*:}"
+          safe_version="${safe_version//\~/_}"
+          ( cd dist/amd64 && tar -cJf \
+              "$GITHUB_WORKSPACE/release/openssh_${safe_version}_source.tar.xz" \
+              openssh_*.dsc openssh_*.debian.tar.* openssh_*.orig.tar.* \
+              openssh_*_source.changes )
+
           ( cd release && sha256sum ./* > SHA256SUMS )
 
       - name: Compose release notes
@@ -222,6 +239,10 @@ jobs:
             echo '```'
             echo
             echo "Die Pakete sind nicht signiert. Prüfe die \`SHA256SUMS\`, bevor du sie installierst."
+            echo
+            echo "Die Assetnamen verwenden \`_\` statt \`~\`, weil GitHub \`~\` in Release-Assets"
+            echo "umschreibt. Die Paketversion in den \`.deb\` bleibt \`${BACKPORT_VERSION}\`."
+            echo "Das komplette Quellpaket steckt in \`openssh_*_source.tar.xz\`."
             echo
             echo "## Build"
             echo

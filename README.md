@@ -28,6 +28,12 @@ sudo apt install ./openssh-client_*.deb ./openssh-common_*.deb \
 `apt install ./datei.deb` löst die Abhängigkeiten aus trixie selbst auf, ein
 Repo-Eintrag ist nicht nötig (und die Pakete sind nicht signiert).
 
+Release-Assets verwenden `_` statt `~` im Dateinamen, weil GitHub `~` in
+Assetnamen umschreibt. Die Paketversion in den `.deb` ist davon unberührt und
+lautet weiterhin `1:10.6p2-1~bpo13+1`. Das vollständige Quellpaket (`.dsc`,
+`.debian.tar.xz`, `.orig.tar.xz`) liegt als `openssh_*_source.tar.xz` dabei und
+lässt sich nach dem Entpacken direkt mit `dpkg-source -x` benutzen.
+
 Die Versionsnummer ist die sid-Version plus `~bpo13+1`, sortiert also korrekt
 über trixies 1:10.0p1 und über trixie-backports 1:10.3p1. Ein Upgrade aus dem
 Stock-trixie funktioniert inklusive der Paketaufteilung (`ssh-keygen` wandert
