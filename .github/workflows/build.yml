@@ -42,7 +42,7 @@ env:
 
 jobs:
   resolve:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       backport_version: ${{ steps.resolve.outputs.backport_version }}
@@ -72,6 +72,9 @@ jobs:
           upstream="${version#*:}"
           upstream="${upstream%-*}"
           tag="openssh-${backport_version#*:}"
+          # '~' is not allowed in git refs, so the Debian backport suffix
+          # becomes '+bpo13+1' style only in the version, '_' in the tag.
+          tag="${tag//\~/_}"
           should_build=true
           if [ "${FORCE}" != "true" ] && gh release view "$tag" >/dev/null 2>&1; then
             echo "release $tag already exists, nothing to do"
@@ -95,10 +98,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-24.04
+          - runner: ubuntu-26.04
             arch: amd64
             source_package: 1
-          - runner: ubuntu-24.04-arm
+          - runner: ubuntu-26.04-arm
             arch: arm64
             source_package: 0
     runs-on: ${{ matrix.runner }}
@@ -168,7 +171,7 @@ jobs:
   release:
     needs: [resolve, build]
     if: needs.resolve.outputs.should_build == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/download-artifact@v4
         with:

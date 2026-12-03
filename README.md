@@ -18,7 +18,7 @@ Die Releases enthalten `openssh-client`, `openssh-common`, `openssh-server`,
 komplette Quellpaket.
 
 ```sh
-TAG=openssh-10.6p2-1~bpo13+1
+TAG=openssh-10.6p2-1_bpo13+1
 gh release download "$TAG" -R rmoriz/openssh-backports
 sha256sum -c SHA256SUMS
 sudo apt install ./openssh-client_*.deb ./openssh-common_*.deb \
@@ -48,10 +48,11 @@ nach `openssh-common`); genau das prüft die Pipeline vor jedem Release.
 
 Die CI (`.github/workflows/build.yml`) macht daraus:
 
-- `ubuntu-24.04` (amd64) und `ubuntu-24.04-arm` (arm64) bauen nativ, kein QEMU
+- `ubuntu-26.04` (amd64) und `ubuntu-26.04-arm` (arm64) bauen nativ, kein QEMU
 - Smoke-Test in einem frischen `debian:trixie`: Stock-OpenSSH installieren, auf
   den Backport upgraden, `sshd -t`, echter SSH-Login und SFTP-Transfer
-- ein Release pro sid-Version, Tag `openssh-<version>~bpo13+1`
+- ein Release pro sid-Version, Tag `openssh-<version>_bpo13+1` (`~` ist in
+  git-Refs nicht erlaubt)
 - täglicher Cron: erscheint in sid eine neue Version (z. B. ein
   Security-Update), wird automatisch ein neues Release gebaut; ohne neue
   Version passiert nichts
