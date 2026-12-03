@@ -1,31 +1,31 @@
 # openssh-backports
 
-Backport der OpenSSH-Pakete aus Debian **unstable (sid)** nach Debian **trixie
-(13)**, gebaut in einem Container und automatisch als GitHub-Release
-veröffentlicht.
+Backport of the OpenSSH packages from Debian **unstable (sid)** to Debian
+**trixie (13)**, built in a container and published automatically as a GitHub
+release.
 
-Hintergrund: trixie liefert `openssh` 1:10.0p1, trixie-backports 1:10.3p1, sid
-ist bereits bei 1:10.6p2. Dieses Repo nimmt die jeweils aktuelle
-Debian-Packaging-Beschreibung aus sid, hängt einen Backport-Changelog-Eintrag an
-und baut sie unverändert gegen die trixie-Bibliotheken. Es werden keine Patches
-entfernt oder eigene Build-Flags gesetzt – die `debian/rules`, Build-Depends,
-Patches und Maintainer-Skripte sind 1:1 die aus sid.
+Background: trixie ships `openssh` 1:10.0p1, trixie-backports 1:10.3p1, and sid
+is already at 1:10.6p2. This repo takes the current Debian packaging
+description from sid, appends a backport changelog entry, and builds it
+unchanged against the trixie libraries. No patches are removed and no custom
+build flags are set – the `debian/rules`, build dependencies, patches, and
+maintainer scripts are the ones from sid, 1:1.
 
 ## Installation
 
-Die Releases enthalten `openssh-client`, `openssh-common`, `openssh-server`,
-`openssh-sftp-server`, `ssh` (Metapaket) für **amd64** und **arm64** sowie das
-komplette Quellpaket.
+The releases contain `openssh-client`, `openssh-common`, `openssh-server`,
+`openssh-sftp-server`, and `ssh` (metapackage) for **amd64** and **arm64**, plus
+the complete source package.
 
-amd64- und arm64-Pakete liegen im selben Release und heißen bis auf das
-Architektur-Suffix gleich (`…_amd64.deb` / `…_arm64.deb`). Ein Muster wie
-`./openssh-client_*.deb` trifft daher beide Architekturen; `apt` nimmt dann
-auch das fremde Paket und bricht mit einem Konflikt ab. Deshalb die eigene
-Architektur im Dateinamen mitschreiben:
+amd64 and arm64 packages live in the same release and have identical names
+apart from the architecture suffix (`…_amd64.deb` / `…_arm64.deb`). A pattern
+such as `./openssh-client_*.deb` therefore matches both architectures, and
+`apt` will then also pick up the foreign package and abort with a conflict.
+That is why you should include your own architecture in the filename:
 
 ```sh
 TAG=openssh-10.6p2-1_bpo13+1
-arch=$(dpkg --print-architecture)   # amd64 oder arm64
+arch=$(dpkg --print-architecture)   # amd64 or arm64
 gh release download "$TAG" -R rmoriz/openssh-backports
 sha256sum -c SHA256SUMS
 sudo apt install ./openssh-client_*_${arch}.deb ./openssh-common_*_${arch}.deb \
@@ -33,25 +33,26 @@ sudo apt install ./openssh-client_*_${arch}.deb ./openssh-common_*_${arch}.deb \
                  ./ssh_*_${arch}.deb
 ```
 
-`apt install ./datei.deb` löst die Abhängigkeiten aus trixie selbst auf, ein
-Repo-Eintrag ist nicht nötig (und die Pakete sind nicht signiert).
+`apt install ./file.deb` resolves the dependencies from trixie itself; no repo
+entry is needed (and the packages are not signed).
 
-### Ohne `gh`, nur mit curl
+### Without `gh`, just curl
 
-Lädt alle Assets des neuesten Releases (oder des angegebenen Tags) und prüft sie
-gegen `SHA256SUMS`. Braucht nur `curl`, `grep`, `sed`, `sha256sum` und `dpkg`:
+Downloads all assets of the latest release (or the specified tag) and verifies
+them against `SHA256SUMS`. Only needs `curl`, `grep`, `sed`, `sha256sum`, and
+`dpkg`:
 
 ```sh
 #!/bin/sh
-# OpenSSH-Backport-Pakete ohne "gh" herunterladen und pruefen.
+# Download and verify OpenSSH backport packages without "gh".
 set -eu
 
 REPO=rmoriz/openssh-backports
-TAG="${1:-}"                    # weglassen = neuestes Release
-arch=$(dpkg --print-architecture)   # amd64 oder arm64
+TAG="${1:-}"                    # omit = latest release
+arch=$(dpkg --print-architecture)   # amd64 or arm64
 case "$arch" in
     amd64|arm64) ;;
-    *) echo "keine Backport-Pakete fuer Architektur $arch (nur amd64, arm64)" >&2
+    *) echo "no backport packages for architecture $arch (amd64, arm64 only)" >&2
        exit 1 ;;
 esac
 
@@ -65,77 +66,76 @@ dir="openssh-backport${TAG:+_$TAG}"
 mkdir -p "$dir"
 cd "$dir"
 
-# Ohne Token limitiert GitHub die API auf 60 Anfragen/Stunde und IP.
+# Without a token, GitHub limits the API to 60 requests/hour and IP.
 urls=$(curl -fsSL --retry 3 "$api" \
     | grep -o '"browser_download_url": *"[^"]*"' \
     | sed 's/.*"\(https[^"]*\)"/\1/')
-[ -n "$urls" ] || { echo "keine Assets gefunden: $api" >&2; exit 1; }
+[ -n "$urls" ] || { echo "no assets found: $api" >&2; exit 1; }
 
-# Das Release enthaelt die Pakete beider Architekturen. Geladen wird alles,
-# damit die Pruefsummen vollstaendig geprueft werden koennen; installiert wird
-# unten nur, was zur eigenen Architektur passt.
+# The release contains the packages for both architectures. Everything is
+# downloaded so the checksums can be verified completely; below only what
+# matches the local architecture is installed.
 for url in $urls; do
-    # In der API-URL ist '+' als %2B kodiert; als Dateiname brauchen wir '+'.
+    # In the API URL '+' is encoded as %2B; as a filename we need '+'.
     name=$(printf '%s\n' "${url##*/}" | sed 's/%2B/+/g')
     echo ">>> $name"
     curl -fsSL --retry 3 -o "$name" "$url"
 done
 
 sha256sum -c SHA256SUMS || {
-    echo "Pruefsummen stimmen nicht, Abbruch" >&2
+    echo "checksums do not match, aborting" >&2
     exit 1
 }
 
 echo
-echo "Installieren:"
+echo "Install:"
 echo "  cd $dir"
 echo "  sudo apt install ./openssh-client_*_${arch}.deb ./openssh-common_*_${arch}.deb \\"
 echo "                   ./openssh-server_*_${arch}.deb ./openssh-sftp-server_*_${arch}.deb \\"
 echo "                   ./ssh_*_${arch}.deb"
 ```
 
-Aufruf: `sh download.sh` für das neueste Release, oder
-`sh download.sh openssh-10.6p2-1_bpo13+1` für eine bestimmte Version.
+Usage: `sh download.sh` for the latest release, or
+`sh download.sh openssh-10.6p2-1_bpo13+1` for a specific version.
 
-Release-Assets verwenden `_` statt `~` im Dateinamen, weil GitHub `~` in
-Assetnamen umschreibt. Die Paketversion in den `.deb` ist davon unberührt und
-lautet weiterhin `1:10.6p2-1~bpo13+1`. Das vollständige Quellpaket (`.dsc`,
-`.debian.tar.xz`, `.orig.tar.xz`) liegt als `openssh_*_source.tar.xz` dabei und
-lässt sich nach dem Entpacken direkt mit `dpkg-source -x` benutzen.
+Release assets use `_` instead of `~` in filenames because GitHub rewrites `~`
+in asset names. The package version inside the `.deb` is unaffected and remains
+`1:10.6p2-1~bpo13+1`. The complete source package (`.dsc`,
+`.debian.tar.xz`, `.orig.tar.xz`) is included as `openssh_*_source.tar.xz` and
+can be used directly with `dpkg-source -x` after extraction.
 
-Die Versionsnummer ist die sid-Version plus `~bpo13+1`, sortiert also korrekt
-über trixies 1:10.0p1 und über trixie-backports 1:10.3p1. Ein Upgrade aus dem
-Stock-trixie funktioniert inklusive der Paketaufteilung (`ssh-keygen` wandert
-nach `openssh-common`); genau das prüft die Pipeline vor jedem Release.
+The version number is the sid version plus `~bpo13+1`, so it sorts correctly
+above trixie's 1:10.0p1 and above trixie-backports' 1:10.3p1. An upgrade from
+stock trixie works, including the package split (`ssh-keygen` moves to
+`openssh-common`); the pipeline verifies exactly that before every release.
 
-## Wie es gebaut wird
+## How it is built
 
-`build.sh` läuft im Container (`Dockerfile`, Basis `debian:trixie`) und macht:
+`build.sh` runs in the container (`Dockerfile`, base `debian:trixie`) and does:
 
-1. höchste `openssh`-Version in sid ermitteln (oder per Argument vorgeben)
-2. `.dsc`, `.orig.tar.xz`, `.debian.tar.xz` aus dem Debian-Pool laden
-3. mit `dpkg-source -x` entpacken
-4. per `dch` eine Backport-Changelog-Version `…~bpo13+1` setzen
-5. Build-Depends aus `debian/control` via `mk-build-deps` installieren
-6. `dpkg-buildpackage -b` inkl. der upstream Unit- und Compat-Tests
-7. zusätzlich das gepatchte Quellpaket neu bauen (GPL-Konformität,
-   Reproduzierbarkeit)
+1. determine the highest `openssh` version in sid (or take it from an argument)
+2. download `.dsc`, `.orig.tar.xz`, `.debian.tar.xz` from the Debian pool
+3. extract with `dpkg-source -x`
+4. set a backport changelog version `…~bpo13+1` via `dch`
+5. install the build dependencies from `debian/control` via `mk-build-deps`
+6. `dpkg-buildpackage -b` including the upstream unit and compat tests
+7. additionally rebuild the patched source package (GPL compliance,
+   reproducibility)
 
-Die CI (`.github/workflows/build.yml`) macht daraus:
+The CI (`.github/workflows/build.yml`) turns this into:
 
-- `ubuntu-26.04` (amd64) und `ubuntu-26.04-arm` (arm64) bauen nativ, kein QEMU
-- Installations-Test in frischen `debian:trixie`-Containern: einmal als Upgrade
-  von Stock-OpenSSH, einmal in einen Container ganz ohne OpenSSH. In beiden
-  Fällen werden **alle** gebauten Pakete (inkl. `openssh-tests`) per `apt`
-  installiert, danach Versions-/Status-Assertions pro Paket,
-  `dpkg --audit`/`apt-get check`, `sshd -t`, echter SSH-Login und SFTP-Transfer
-- ein Release pro sid-Version, Tag `openssh-<version>_bpo13+1` (`~` ist in
-  git-Refs nicht erlaubt)
-- täglicher Cron: erscheint in sid eine neue Version (z. B. ein
-  Security-Update), wird automatisch ein neues Release gebaut; ohne neue
-  Version passiert nichts
+- `ubuntu-26.04` (amd64) and `ubuntu-26.04-arm` (arm64) build natively, no QEMU
+- install test in fresh `debian:trixie` containers: once as an upgrade from
+  stock OpenSSH, once in a container without any OpenSSH. In both cases **all**
+  built packages (including `openssh-tests`) are installed via `apt`, followed
+  by version/status assertions per package, `dpkg --audit`/`apt-get check`,
+  `sshd -t`, a real SSH login, and an SFTP transfer
+- one release per sid version, tag `openssh-<version>_bpo13+1` (`~` is not
+  allowed in git refs)
+- daily cron: if a new version appears in sid (e.g. a security update), a new
+  release is built automatically; if there is no new version, nothing happens
 
-## Lokal bauen
+## Building locally
 
 ```sh
 docker build -t openssh-backport:trixie .
@@ -145,32 +145,32 @@ docker run --rm -v "$PWD/out:/out" -v "$PWD/build.sh:/work/build.sh:ro" \
 ls -l out
 ```
 
-Ohne Argument wird die aktuelle sid-Version genommen. Eine bestimmte Version:
+Without an argument the current sid version is used. A specific version:
 
 ```sh
 docker run --rm -v "$PWD/out:/out" -v "$PWD/build.sh:/work/build.sh:ro" \
   -e OUT=/out openssh-backport:trixie bash /work/build.sh 1:10.6p2-1
 ```
 
-Optionen (Environment, siehe Kopf von `build.sh`):
+Options (environment, see the top of `build.sh`):
 
-| Variable | Default | Bedeutung |
+| Variable | Default | Meaning |
 |---|---|---|
-| `SUITE` | `sid` | Quellsuite für das Packaging |
-| `DIST` | `trixie` | Zielsuite (Changelog-Distribution) |
-| `VERSION_SUFFIX` | `~bpo13+1` | Suffix der Backport-Version |
-| `OUT` | `/out` | Ausgabeverzeichnis |
-| `BUILD_PROFILES` | `noudeb pkg.openssh.nognome` | udebs und ssh-askpass-gnome aus |
-| `RUN_TESTS` | `1` | upstream Tests (`nocheck` wenn `0`) |
-| `WITH_DBGSYM` | `0` | Debug-Symbole |
-| `SOURCE_PACKAGE` | `1` | Quellpaket mitbauen |
+| `SUITE` | `sid` | Source suite for the packaging |
+| `DIST` | `trixie` | Target suite (changelog distribution) |
+| `VERSION_SUFFIX` | `~bpo13+1` | Suffix of the backport version |
+| `OUT` | `/out` | Output directory |
+| `BUILD_PROFILES` | `noudeb pkg.openssh.nognome` | udebs and ssh-askpass-gnome off |
+| `RUN_TESTS` | `1` | upstream tests (`nocheck` if `0`) |
+| `WITH_DBGSYM` | `0` | debug symbols |
+| `SOURCE_PACKAGE` | `1` | also build the source package |
 
-## Grenzen
+## Limitations
 
-- Kein offizielles Debian- oder Ubuntu-Paket, keine Signatur, kein
-  apt-Repository mit InRelease – nur Release-Assets plus `SHA256SUMS`.
-- Keine Garantie, dass eine sid-Version unter trixie baut. Die Pipeline schlägt
-  dann fehl; im Log steht der Grund (typisch: neues Build-Depends, das es in
-  trixie noch nicht gibt).
-- `ssh-askpass-gnome` und die `-dbgsym`-Pakete werden standardmäßig nicht
-  gebaut; per Workflow-Input bzw. `WITH_DBGSYM=1` aktivierbar.
+- Not an official Debian or Ubuntu package, no signature, no apt repository with
+  InRelease – only release assets plus `SHA256SUMS`.
+- No guarantee that a sid version builds on trixie. If it does not, the pipeline
+  fails and the log states why (typically: a new build dependency that does not
+  exist in trixie yet).
+- `ssh-askpass-gnome` and the `-dbgsym` packages are not built by default; they
+  can be enabled via a workflow input or `WITH_DBGSYM=1`.
