@@ -28,6 +28,56 @@ sudo apt install ./openssh-client_*.deb ./openssh-common_*.deb \
 `apt install ./datei.deb` löst die Abhängigkeiten aus trixie selbst auf, ein
 Repo-Eintrag ist nicht nötig (und die Pakete sind nicht signiert).
 
+### Ohne `gh`, nur mit curl
+
+Lädt alle Assets des neuesten Releases (oder des angegebenen Tags) und prüft sie
+gegen `SHA256SUMS`. Braucht nur `curl`, `grep`, `sed` und `sha256sum`:
+
+```sh
+#!/bin/sh
+# OpenSSH-Backport-Pakete ohne "gh" herunterladen und pruefen.
+set -eu
+
+REPO=rmoriz/openssh-backports
+TAG="${1:-}"                    # weglassen = neuestes Release
+
+if [ -n "$TAG" ]; then
+    api="https://api.github.com/repos/$REPO/releases/tags/$TAG"
+else
+    api="https://api.github.com/repos/$REPO/releases/latest"
+fi
+
+dir="openssh-backport${TAG:+_$TAG}"
+mkdir -p "$dir"
+cd "$dir"
+
+# Ohne Token limitiert GitHub die API auf 60 Anfragen/Stunde und IP.
+urls=$(curl -fsSL --retry 3 "$api" \
+    | grep -o '"browser_download_url": *"[^"]*"' \
+    | sed 's/.*"\(https[^"]*\)"/\1/')
+[ -n "$urls" ] || { echo "keine Assets gefunden: $api" >&2; exit 1; }
+
+for url in $urls; do
+    # In der API-URL ist '+' als %2B kodiert; als Dateiname brauchen wir '+'.
+    name=$(printf '%s\n' "${url##*/}" | sed 's/%2B/+/g')
+    echo ">>> $name"
+    curl -fsSL --retry 3 -o "$name" "$url"
+done
+
+sha256sum -c SHA256SUMS || {
+    echo "Pruefsummen stimmen nicht, Abbruch" >&2
+    exit 1
+}
+
+echo
+echo "Installieren:"
+echo "  sudo apt install ./openssh-client_*.deb ./openssh-common_*.deb \\"
+echo "                   ./openssh-server_*.deb ./openssh-sftp-server_*.deb ./ssh_*.deb"
+```
+
+Aufruf: `sh download.sh` für das neueste Release, oder
+`sh download.sh openssh-10.6p2-1_bpo13+1` für eine bestimmte Version.
+
 Release-Assets verwenden `_` statt `~` im Dateinamen, weil GitHub `~` in
 Assetnamen umschreibt. Die Paketversion in den `.deb` ist davon unberührt und
 lautet weiterhin `1:10.6p2-1~bpo13+1`. Das vollständige Quellpaket (`.dsc`,
