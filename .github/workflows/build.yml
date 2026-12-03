@@ -1,0 +1,236 @@
+name: build backport
+
+# Builds the OpenSSH source package currently in Debian unstable against
+# trixie and publishes the result as a GitHub release. Runs daily so that new
+# upstream/security uploads show up automatically; a run without a new sid
+# version is a no-op.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Debian version to backport, e.g. 1:10.6p2-1 (empty = newest in sid)"
+        required: false
+      force:
+        description: "Rebuild even if a release for this version already exists"
+        type: boolean
+        default: false
+      gnome_askpass:
+        description: "Also build ssh-askpass-gnome (pulls in GTK)"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 4 * * *"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build.yml"
+      - "build.sh"
+      - "Dockerfile"
+      - "scripts/**"
+
+concurrency:
+  group: build-backport
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  DIST: trixie
+  SUITE: sid
+  VERSION_SUFFIX: "~bpo13+1"
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      backport_version: ${{ steps.resolve.outputs.backport_version }}
+      upstream: ${{ steps.resolve.outputs.upstream }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      should_build: ${{ steps.resolve.outputs.should_build }}
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_VERSION}" ]; then
+            version="${INPUT_VERSION}"
+            # A version without an epoch would sort below trixie's 1:10.0p1,
+            # so default to the epoch OpenSSH has always used in Debian.
+            case "$version" in *:*) ;; *) version="1:${version}" ;; esac
+          else
+            version="$(curl -fsS https://sources.debian.org/api/src/openssh/ \
+              | jq -r --arg s "$SUITE" \
+                  '.versions[] | select(.suites | index($s)) | .version' \
+              | sort -V | tail -1)"
+          fi
+          backport_version="${version}${VERSION_SUFFIX}"
+          upstream="${version#*:}"
+          upstream="${upstream%-*}"
+          tag="openssh-${backport_version#*:}"
+          should_build=true
+          if [ "${FORCE}" != "true" ] && gh release view "$tag" >/dev/null 2>&1; then
+            echo "release $tag already exists, nothing to do"
+            should_build=false
+          fi
+          {
+            echo "version=$version"
+            echo "backport_version=$backport_version"
+            echo "upstream=$upstream"
+            echo "tag=$tag"
+            echo "should_build=$should_build"
+          } >> "$GITHUB_OUTPUT"
+          echo "### openssh ${backport_version} for ${DIST}" >> "$GITHUB_STEP_SUMMARY"
+          echo "source: ${version} (${SUITE}), release tag: ${tag}, build: ${should_build}" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.should_build == 'true'
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            source_package: 1
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            source_package: 0
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker build cache
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build build-environment image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          provenance: false
+          tags: openssh-backport:trixie
+          cache-from: type=gha,scope=builder-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=builder-${{ matrix.arch }}
+
+      - name: Build packages
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+          VERSION_SUFFIX: ${{ env.VERSION_SUFFIX }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          profiles="noudeb"
+          if [ "${{ inputs.gnome_askpass }}" != "true" ]; then
+            profiles="$profiles pkg.openssh.nognome"
+          fi
+          docker run --rm \
+            -v "$PWD/out:/out" \
+            -v "$PWD/build.sh:/work/build.sh:ro" \
+            -e OUT=/out \
+            -e SUITE="$SUITE" \
+            -e DIST="$DIST" \
+            -e VERSION_SUFFIX="$VERSION_SUFFIX" \
+            -e BUILD_PROFILES="$profiles" \
+            -e SOURCE_PACKAGE="${{ matrix.source_package }}" \
+            openssh-backport:trixie bash /work/build.sh "$VERSION"
+
+      - name: Smoke test the upgrade on a pristine trixie
+        run: |
+          set -euo pipefail
+          mkdir -p debs
+          cp out/openssh-client_*.deb out/openssh-common_*.deb \
+             out/openssh-server_*.deb out/openssh-sftp-server_*.deb \
+             out/ssh_*.deb debs/
+          docker run --rm \
+            -v "$PWD/debs:/debs:ro" \
+            -v "$PWD/scripts/verify-install.sh:/verify.sh:ro" \
+            debian:trixie bash /verify.sh "${{ needs.resolve.outputs.upstream }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.arch }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: [resolve, build]
+    if: needs.resolve.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-amd64
+          path: dist/amd64
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-arm64
+          path: dist/arm64
+
+      - name: Assemble release directory
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          for arch in amd64 arm64; do
+            cp dist/$arch/*.deb release/
+            cp "dist/$arch/build-info.txt" "release/build-info.$arch.txt"
+          done
+          # The source package is architecture independent and only built once.
+          cp dist/amd64/*.dsc dist/amd64/*.debian.tar.* dist/amd64/*.orig.tar.* \
+             dist/amd64/*_source.changes release/
+          ( cd release && sha256sum ./* > SHA256SUMS )
+
+      - name: Compose release notes
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+          BACKPORT_VERSION: ${{ needs.resolve.outputs.backport_version }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Backport von Debian's \`openssh\` **${VERSION}** aus unstable, neu gebaut gegen **trixie**."
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Quelle | \`${VERSION}\` (Debian unstable) |"
+            echo "| Paketversion | \`${BACKPORT_VERSION}\` |"
+            echo "| Ziel | Debian ${DIST} |"
+            echo "| Architekturen | amd64, arm64 |"
+            echo
+            echo "## Installation"
+            echo
+            echo '```'
+            echo "curl -LO https://github.com/${{ github.repository }}/releases/download/${TAG}/SHA256SUMS"
+            echo "gh release download ${TAG} -R ${{ github.repository }}"
+            echo "sha256sum -c SHA256SUMS"
+            echo "sudo apt install ./openssh-client_*.deb ./openssh-common_*.deb ./openssh-server_*.deb ./openssh-sftp-server_*.deb ./ssh_*.deb"
+            echo '```'
+            echo
+            echo "Die Pakete sind nicht signiert. Prüfe die \`SHA256SUMS\`, bevor du sie installierst."
+            echo
+            echo "## Build"
+            echo
+            echo '```'
+            cat release/build-info.amd64.txt
+            echo '```'
+          } > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "openssh ${VERSION#*:} für trixie" \
+            --notes-file notes.md \
+            --latest
