@@ -17,12 +17,20 @@ Die Releases enthalten `openssh-client`, `openssh-common`, `openssh-server`,
 `openssh-sftp-server`, `ssh` (Metapaket) für **amd64** und **arm64** sowie das
 komplette Quellpaket.
 
+amd64- und arm64-Pakete liegen im selben Release und heißen bis auf das
+Architektur-Suffix gleich (`…_amd64.deb` / `…_arm64.deb`). Ein Muster wie
+`./openssh-client_*.deb` trifft daher beide Architekturen; `apt` nimmt dann
+auch das fremde Paket und bricht mit einem Konflikt ab. Deshalb die eigene
+Architektur im Dateinamen mitschreiben:
+
 ```sh
 TAG=openssh-10.6p2-1_bpo13+1
+arch=$(dpkg --print-architecture)   # amd64 oder arm64
 gh release download "$TAG" -R rmoriz/openssh-backports
 sha256sum -c SHA256SUMS
-sudo apt install ./openssh-client_*.deb ./openssh-common_*.deb \
-                 ./openssh-server_*.deb ./openssh-sftp-server_*.deb ./ssh_*.deb
+sudo apt install ./openssh-client_*_${arch}.deb ./openssh-common_*_${arch}.deb \
+                 ./openssh-server_*_${arch}.deb ./openssh-sftp-server_*_${arch}.deb \
+                 ./ssh_*_${arch}.deb
 ```
 
 `apt install ./datei.deb` löst die Abhängigkeiten aus trixie selbst auf, ein
@@ -31,7 +39,7 @@ Repo-Eintrag ist nicht nötig (und die Pakete sind nicht signiert).
 ### Ohne `gh`, nur mit curl
 
 Lädt alle Assets des neuesten Releases (oder des angegebenen Tags) und prüft sie
-gegen `SHA256SUMS`. Braucht nur `curl`, `grep`, `sed` und `sha256sum`:
+gegen `SHA256SUMS`. Braucht nur `curl`, `grep`, `sed`, `sha256sum` und `dpkg`:
 
 ```sh
 #!/bin/sh
@@ -40,6 +48,12 @@ set -eu
 
 REPO=rmoriz/openssh-backports
 TAG="${1:-}"                    # weglassen = neuestes Release
+arch=$(dpkg --print-architecture)   # amd64 oder arm64
+case "$arch" in
+    amd64|arm64) ;;
+    *) echo "keine Backport-Pakete fuer Architektur $arch (nur amd64, arm64)" >&2
+       exit 1 ;;
+esac
 
 if [ -n "$TAG" ]; then
     api="https://api.github.com/repos/$REPO/releases/tags/$TAG"
@@ -57,6 +71,9 @@ urls=$(curl -fsSL --retry 3 "$api" \
     | sed 's/.*"\(https[^"]*\)"/\1/')
 [ -n "$urls" ] || { echo "keine Assets gefunden: $api" >&2; exit 1; }
 
+# Das Release enthaelt die Pakete beider Architekturen. Geladen wird alles,
+# damit die Pruefsummen vollstaendig geprueft werden koennen; installiert wird
+# unten nur, was zur eigenen Architektur passt.
 for url in $urls; do
     # In der API-URL ist '+' als %2B kodiert; als Dateiname brauchen wir '+'.
     name=$(printf '%s\n' "${url##*/}" | sed 's/%2B/+/g')
@@ -71,8 +88,9 @@ sha256sum -c SHA256SUMS || {
 
 echo
 echo "Installieren:"
-echo "  sudo apt install ./openssh-client_*.deb ./openssh-common_*.deb \\"
-echo "                   ./openssh-server_*.deb ./openssh-sftp-server_*.deb ./ssh_*.deb"
+echo "  sudo apt install ./openssh-client_*_${arch}.deb ./openssh-common_*_${arch}.deb \\"
+echo "                   ./openssh-server_*_${arch}.deb ./openssh-sftp-server_*_${arch}.deb \\"
+echo "                   ./ssh_*_${arch}.deb"
 ```
 
 Aufruf: `sh download.sh` für das neueste Release, oder

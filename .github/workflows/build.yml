@@ -231,13 +231,18 @@ jobs:
             echo "## Installation"
             echo
             echo '```'
+            echo "arch=\$(dpkg --print-architecture)   # amd64 oder arm64"
             echo "curl -LO https://github.com/${{ github.repository }}/releases/download/${TAG}/SHA256SUMS"
             echo "gh release download ${TAG} -R ${{ github.repository }}"
             echo "sha256sum -c SHA256SUMS"
-            echo "sudo apt install ./openssh-client_*.deb ./openssh-common_*.deb ./openssh-server_*.deb ./openssh-sftp-server_*.deb ./ssh_*.deb"
+            echo "sudo apt install ./openssh-client_*_\${arch}.deb ./openssh-common_*_\${arch}.deb ./openssh-server_*_\${arch}.deb ./openssh-sftp-server_*_\${arch}.deb ./ssh_*_\${arch}.deb"
             echo '```'
             echo
             echo "Die Pakete sind nicht signiert. Prüfe die \`SHA256SUMS\`, bevor du sie installierst."
+            echo
+            echo "amd64 und arm64 liegen im selben Release und unterscheiden sich nur im"
+            echo "Architektur-Suffix. Das \`\${arch}\` im Installationsbefehl sorgt dafür, dass"
+            echo "\`apt\` nur die Pakete der eigenen Architektur sieht."
             echo
             echo "Die Assetnamen verwenden \`_\` statt \`~\`, weil GitHub \`~\` in Release-Assets"
             echo "umschreibt. Die Paketversion in den \`.deb\` bleibt \`${BACKPORT_VERSION}\`."
