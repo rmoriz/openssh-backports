@@ -39,7 +39,8 @@ Repo-Eintrag ist nicht nötig (und die Pakete sind nicht signiert).
 ### Ohne `gh`, nur mit curl
 
 Lädt alle Assets des neuesten Releases (oder des angegebenen Tags) und prüft sie
-gegen `SHA256SUMS`. Braucht nur `curl`, `grep`, `sed`, `sha256sum` und `dpkg`:
+gegen `SHA256SUMS`. Braucht nur `curl`, `grep`, `sed`, `sha256sum` und `dpkg`.
+Dasselbe Skript liegt als [`download.sh`](download.sh) im Repo:
 
 ```sh
 #!/bin/sh

@@ -40,7 +40,7 @@ entry is needed (and the packages are not signed).
 
 Downloads all assets of the latest release (or the specified tag) and verifies
 them against `SHA256SUMS`. Only needs `curl`, `grep`, `sed`, `sha256sum`, and
-`dpkg`:
+`dpkg`. The same script ships with this repo as [`download.sh`](download.sh):
 
 ```sh
 #!/bin/sh
