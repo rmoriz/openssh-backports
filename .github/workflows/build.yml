@@ -103,7 +103,13 @@ jobs:
             source_package: 0
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout does not support SHA-256 repositories, so fetch the
+      # tree as a tarball instead.
+      - name: Fetch repository contents
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://codeload.github.com/${GITHUB_REPOSITORY}/tar.gz/${GITHUB_SHA}" \
+            | tar -xz --strip-components=1
 
       - name: Set up Docker build cache
         uses: docker/setup-buildx-action@v3
