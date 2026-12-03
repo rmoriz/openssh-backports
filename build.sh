@@ -132,7 +132,9 @@ done
 } > "$OUT/build-info.txt"
 
 cd "$OUT"
-sha256sum ./*.deb ./*.dsc ./*.changes ./*.tar.* > SHA256SUMS
+shopt -s nullglob
+sums=( ./*.deb ./*.dsc ./*.changes ./*.tar.* )
+sha256sum "${sums[@]}" > SHA256SUMS
 
 log "Done"
 ls -l "$OUT"
