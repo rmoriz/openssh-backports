@@ -88,6 +88,7 @@ sha256sum -c SHA256SUMS || {
 
 echo
 echo "Installieren:"
+echo "  cd $dir"
 echo "  sudo apt install ./openssh-client_*_${arch}.deb ./openssh-common_*_${arch}.deb \\"
 echo "                   ./openssh-server_*_${arch}.deb ./openssh-sftp-server_*_${arch}.deb \\"
 echo "                   ./ssh_*_${arch}.deb"
