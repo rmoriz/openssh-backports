@@ -105,8 +105,10 @@ nach `openssh-common`); genau das prüft die Pipeline vor jedem Release.
 Die CI (`.github/workflows/build.yml`) macht daraus:
 
 - `ubuntu-26.04` (amd64) und `ubuntu-26.04-arm` (arm64) bauen nativ, kein QEMU
-- Smoke-Test in einem frischen `debian:trixie`: Stock-OpenSSH installieren, auf
-  den Backport upgraden, `sshd -t`, echter SSH-Login und SFTP-Transfer
+- Installations-Test in einem frischen `debian:trixie`: Stock-OpenSSH
+  installieren, dann **alle** gebauten Pakete (inkl. `openssh-tests`) per `apt`
+  darüberinstallieren, Versions- und Status-Assertions pro Paket,
+  `dpkg --audit`/`apt-get check`, `sshd -t`, echter SSH-Login und SFTP-Transfer
 - ein Release pro sid-Version, Tag `openssh-<version>_bpo13+1` (`~` ist in
   git-Refs nicht erlaubt)
 - täglicher Cron: erscheint in sid eine neue Version (z. B. ein

@@ -149,13 +149,12 @@ jobs:
             -e SOURCE_PACKAGE="${{ matrix.source_package }}" \
             openssh-backport:trixie bash /work/build.sh "$VERSION"
 
-      - name: Smoke test the upgrade on a pristine trixie
+      - name: Install and test every built package on a pristine trixie
         run: |
           set -euo pipefail
           mkdir -p debs
-          cp out/openssh-client_*.deb out/openssh-common_*.deb \
-             out/openssh-server_*.deb out/openssh-sftp-server_*.deb \
-             out/ssh_*.deb debs/
+          cp out/*.deb debs/
+          ls -l debs/
           docker run --rm \
             -v "$PWD/debs:/debs:ro" \
             -v "$PWD/scripts/verify-install.sh:/verify.sh:ro" \
@@ -259,8 +258,14 @@ jobs:
           VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" release/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "openssh ${VERSION#*:} für trixie" \
-            --notes-file notes.md \
-            --latest
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # re-run (force): replace the assets and the notes
+            gh release upload "$TAG" release/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --notes-file notes.md --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" release/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "openssh ${VERSION#*:} für trixie" \
+              --notes-file notes.md \
+              --latest
+          fi
